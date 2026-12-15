@@ -178,17 +178,28 @@ void reset(void) {
 #define TILE_SEP_X 4
 #define TILE_SEP_Y 4
 #define COLORS_SEP_X 3
-#define TEXT_PADDING 8
+#define LABEL_SEP_Y 8
 
+// string widths
 #define TITLE_WIDTH 128
 #define HELP_SLOTS_WIDTH 132
 #define HELP_COLORS_WIDTH 105
 #define HELP_AUTHOR_WIDTH 159
 #define ANSWER_WIDTH 48
 
+// sizes
 #define FONT_SIZE 8
 #define TILE_SIZE 25
 #define RESULT_SIZE 9
+
+// top-left positions
+#define GUESSES_X (MARGIN_X)
+#define GUESSES_Y (MARGIN_Y)
+
+#define GUESS_CX(tile)                                                         \
+  (GUESSES_X + TILE_SIZE / 2 + (TILE_SIZE + TILE_SEP_X) * (tile))
+#define GUESS_CY(guess)                                                        \
+  (GUESSES_Y + TILE_SIZE / 2 + (TILE_SIZE + TILE_SEP_Y) * (7 - (guess)))
 
 void draw_tile(unsigned x, unsigned y, unsigned color_idx) {
   gfx_SetTextFGColor(tile_text_colors[color_idx]);
@@ -233,13 +244,13 @@ void draw(void) {
   gfx_SetTextScale(1, 1);
   gfx_PrintStringXY("made by @jollyroger182",
                     LCD_WIDTH - HELP_AUTHOR_WIDTH - MARGIN_X,
-                    MARGIN_Y + FONT_SIZE * 2 + TEXT_PADDING);
+                    MARGIN_Y + FONT_SIZE * 2 + LABEL_SEP_Y);
   gfx_PrintStringXY("[y=] - [trace] : slots",
                     LCD_WIDTH - HELP_SLOTS_WIDTH - MARGIN_X,
-                    MARGIN_Y + FONT_SIZE * 3 + TEXT_PADDING * 2);
+                    MARGIN_Y + FONT_SIZE * 3 + LABEL_SEP_Y * 2);
   gfx_PrintStringXY("[mode] : restart",
                     LCD_WIDTH - HELP_COLORS_WIDTH - MARGIN_X,
-                    MARGIN_Y + FONT_SIZE * 4 + TEXT_PADDING * 3);
+                    MARGIN_Y + FONT_SIZE * 4 + LABEL_SEP_Y * 3);
 
   // dbg
 
@@ -248,10 +259,11 @@ void draw(void) {
     x = MARGIN_X + TILE_SIZE / 2;
 
     // guesses
-    for (unsigned tile = 1; tile <= 4; tile++) {
-      draw_tile(x, y, get_color_at(game.guesses[guess], tile));
-      if (game.cursor == tile && game.num_guesses == guess) {
-        gfx_Circle(x, y, TILE_SIZE / 2 + 1);
+    for (unsigned tile = 0; tile < 4; tile++) {
+      draw_tile(GUESS_CX(tile), GUESS_CY(guess),
+                get_color_at(game.guesses[guess], tile + 1));
+      if (game.cursor == tile + 1 && game.num_guesses == guess) {
+        gfx_Circle(GUESS_CX(tile), GUESS_CY(guess), TILE_SIZE / 2 + 1);
       }
       x += TILE_SEP_X + TILE_SIZE;
     }
@@ -296,7 +308,7 @@ void draw(void) {
     draw_center_text("Answer",
                      x - (TILE_SIZE + COLORS_SEP_X) * 2 -
                          (TILE_SIZE + COLORS_SEP_X) / 2,
-                     y - TILE_SIZE / 2 - TEXT_PADDING - FONT_SIZE / 2, 0, 255);
+                     y - TILE_SIZE / 2 - LABEL_SEP_Y - FONT_SIZE / 2, 0, 255);
   }
 
   // color choices
