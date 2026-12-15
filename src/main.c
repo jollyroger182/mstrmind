@@ -62,7 +62,7 @@ game_t game;
    (game.num_guesses != 0 && game.ans == game.guesses[game.num_guesses - 1]))
 
 unsigned calc_result(unsigned guess) {
-  static uint8_t pos[7] = {0};
+  uint8_t pos[7] = {0};
   for (unsigned i = 1; i <= 4; i++) {
     pos[get_color_at(game.ans, i)] = i;
   }
@@ -128,18 +128,18 @@ void handle_colorsel(unsigned num) {
   if (is_game_over) {
     return;
   }
+  for (unsigned tile = 1; tile <= 4; tile++) {
+    unsigned color = get_color_at(game.guesses[game.num_guesses], tile);
+    if (color == num) {
+      return;
+    }
+  }
   if (game.cursor) {
     set_color_at(game.guesses[game.num_guesses], game.cursor, num);
     check_guess();
     game.cursor = 0;
   } else {
     unsigned tile;
-    for (tile = 1; tile <= 4; tile++) {
-      unsigned color = get_color_at(game.guesses[game.num_guesses], tile);
-      if (color == num) {
-        return;
-      }
-    }
     for (tile = 1; tile <= 4; tile++) {
       unsigned color = get_color_at(game.guesses[game.num_guesses], tile);
       if (!color) {
