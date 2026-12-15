@@ -105,6 +105,18 @@ void check_guess(void) {
   start_animation(animation_type_reveal, FPS * 2 - 1);
 }
 
+void handle_del(void) {
+  if (is_game_over) {
+    return;
+  }
+  if (!game.guesses[game.num_guesses]) {
+    return;
+  }
+  unsigned pos =
+      (sizeof(int) * 8 - __builtin_clz(game.guesses[game.num_guesses]) - 1) / 3;
+  set_color_at(game.guesses[game.num_guesses], pos, 0);
+}
+
 void handle_tilesel(unsigned num) {
   if (is_game_over) {
     return;
@@ -237,6 +249,8 @@ void draw(void) {
                     LCD_WIDTH - HELP_COLORS_WIDTH - MARGIN_X,
                     MARGIN_Y + FONT_SIZE * 4 + TEXT_PADDING * 3);
 
+  // dbg
+
   y = MARGIN_Y + TILE_SIZE / 2 + 7 * (TILE_SEP_Y + TILE_SIZE);
   for (unsigned guess = 0; guess < 8; guess++) {
     x = MARGIN_X + TILE_SIZE / 2;
@@ -245,8 +259,7 @@ void draw(void) {
     for (unsigned tile = 1; tile <= 4; tile++) {
       draw_tile(x, y, get_color_at(game.guesses[guess], tile));
       if (game.cursor == tile && game.num_guesses == guess) {
-        gfx_Circle(x + (tile - 1) * (TILE_SIZE + TILE_SEP_X), y,
-                   TILE_SIZE / 2 + 1);
+        gfx_Circle(x, y, TILE_SIZE / 2 + 1);
       }
       x += TILE_SEP_X + TILE_SIZE;
     }
@@ -338,6 +351,14 @@ bool step(void) {
 
     case sk_Clear:
       return false;
+
+    case sk_Mode:
+      reset();
+      break;
+
+    case sk_Del:
+      handle_del();
+      break;
 
     case sk_Yequ:
       handle_tilesel(1);
