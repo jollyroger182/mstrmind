@@ -1,0 +1,351 @@
+#include <graphx.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/lcd.h>
+#include <sys/rtc.h>
+#include <ti/getcsc.h>
+#include <ti/screen.h>
+#include <time.h>
+
+#ifndef FPS
+#define FPS 4
+#endif
+
+#define CLOCKS_PER_FRAME ((CLOCKS_PER_SEC) / (FPS))
+
+const uint8_t tile_colors[] = {255, 224, 70, 228, 28, 229, 113};
+const uint8_t tile_text_colors[] = {0, 255, 0, 0, 255, 0, 255};
+const uint8_t result_colors[] = {255, 181, 0, 224};
+unsigned digit_lengths[10]; // 0-9
+
+typedef enum {
+  animation_type_none = 0,
+  animation_type_tile,  // a tile moves to the current guess section
+  animation_type_move,  // a guess moves into the guesses section
+  animation_type_reveal // a guess's accuracy is being revealed
+} animation_type_t;
+
+typedef union {
+  struct {
+    unsigned index;
+  } tile;
+} animation_data_t;
+
+/** get the color at the given 1-based index in this pack */
+#define get_color_at(p, i) (((p) >> ((i) * 3)) & 0b111)
+/** set the color at the given 1-based index in this pack */
+#define set_color_at(p, i, v)                                                  \
+  ((p) = ((p) & ~(0b111 << ((i) * 3))) | (((v) & 0b111) << ((i) * 3)))
+
+#define start_animation(type, frames)                                          \
+  do {                                                                         \
+    game.animation_type = (type);                                              \
+    game.animation_frame = (frames);                                           \
+    game.animation_last_frame = clock();                                       \
+  } while (0)
+#define stop_animation()                                                       \
+  do {                                                                         \
+    game.animation_type = animation_type_none;                                 \
+  } while (0)
+
+typedef struct {
+  unsigned ans;         // packed answer
+  unsigned guesses[8];  // packed guesses
+  unsigned num_guesses; // number of guesses already made
+  unsigned cursor;      // currently selected slot, 0-4, 0 for none selected
+
+  animation_type_t animation_type;
+  unsigned animation_frame; // current frame of the animation, counting down
+  clock_t animation_last_frame;
+  animation_data_t animation;
+} game_t;
+
+game_t game;
+
+#define is_game_over                                                           \
+  (game.num_guesses >= 8 ||                                                    \
+   (game.num_guesses != 0 && game.ans == game.guesses[game.num_guesses - 1]))
+
+unsigned calc_result(unsigned guess) {
+  static uint8_t pos[7] = {0};
+  for (unsigned i = 1; i <= 4; i++) {
+    pos[get_color_at(game.ans, i)] = i;
+  }
+  unsigned black = 0, white = 0;
+  for (unsigned i = 1; i <= 4; i++) {
+    unsigned guessed = get_color_at(guess, i);
+    if (pos[guessed] == i) {
+      black++;
+    } else if (pos[guessed]) {
+      white++;
+    }
+  }
+  unsigned result = 0;
+  while (white--) {
+    result = (result << 2) | 0b01;
+  }
+  while (black--) {
+    result = (result << 2) | 0b10;
+  }
+  return result;
+}
+
+// checks if the current guess is resolved
+void check_guess(void) {
+  if (is_game_over) {
+    return;
+  }
+  for (unsigned i = 1; i <= 4; i++) {
+    if (!get_color_at(game.guesses[game.num_guesses], i)) {
+      return;
+    }
+  }
+  game.num_guesses++;
+  start_animation(animation_type_reveal, FPS * 2 - 1);
+}
+
+void handle_tilesel(unsigned num) {
+  if (is_game_over) {
+    return;
+  }
+  if (game.cursor == num) {
+    game.cursor = 0;
+  } else if (get_color_at(game.guesses[game.num_guesses], num)) {
+    set_color_at(game.guesses[game.num_guesses], num, 0);
+  } else {
+    game.cursor = num;
+  }
+}
+
+void handle_colorsel(unsigned num) {
+  if (is_game_over) {
+    return;
+  }
+  if (game.cursor) {
+    set_color_at(game.guesses[game.num_guesses], game.cursor, num);
+    check_guess();
+    game.cursor = 0;
+  } else {
+    unsigned tile;
+    for (tile = 1; tile <= 4; tile++) {
+      unsigned color = get_color_at(game.guesses[game.num_guesses], tile);
+      if (color == num) {
+        return;
+      }
+    }
+    for (tile = 1; tile <= 4; tile++) {
+      unsigned color = get_color_at(game.guesses[game.num_guesses], tile);
+      if (!color) {
+        break;
+      }
+    }
+    if (tile != 5) {
+      set_color_at(game.guesses[game.num_guesses], tile, num);
+    }
+    check_guess();
+  }
+}
+
+void reset(void) {
+  memset(game.guesses, 0, sizeof(game.guesses));
+  game.num_guesses = 0;
+  game.cursor = 0;
+  game.animation_type = animation_type_none;
+  game.animation_frame = 0;
+  game.animation_last_frame = clock();
+
+  srand((unsigned)rtc_Time());
+  unsigned used = 0; // bits 1-6 for choices 1-6
+  for (unsigned i = 1; i <= 4; i++) {
+    unsigned cur;
+    do {
+      cur = (unsigned)rand() % 6 + 1;
+    } while (used & (1 << cur));
+    set_color_at(game.ans, i, cur);
+    used |= 1 << cur;
+  }
+}
+
+#define MARGIN_X 4
+#define MARGIN_Y 4
+#define TITLE_WIDTH 128
+#define HELP_SLOTS_WIDTH 132
+#define HELP_COLORS_WIDTH 102
+#define HELP_AUTHOR_WIDTH 159
+#define COLUMN_SEP 4
+#define RESULT_SEP 5
+#define TILE_SEP_X 4
+#define TILE_SEP_Y 4
+#define COLORS_SEP_X 3
+#define TEXT_PADDING 8
+
+#define FONT_SIZE 8
+#define TILE_SIZE 25
+#define RESULT_SIZE 9
+
+void draw(void) {
+  gfx_FillScreen(255);
+
+  // help text
+  gfx_SetTextFGColor(0);
+  gfx_SetTextBGColor(255);
+  gfx_SetTextTransparentColor(255);
+  gfx_SetTextScale(2, 2);
+  gfx_PrintStringXY("MSTRMIND", LCD_WIDTH - TITLE_WIDTH - MARGIN_X, MARGIN_Y);
+  gfx_SetTextScale(1, 1);
+  gfx_PrintStringXY("made by @jollyroger182",
+                    LCD_WIDTH - HELP_AUTHOR_WIDTH - MARGIN_X,
+                    MARGIN_Y + FONT_SIZE * 2 + TEXT_PADDING);
+  gfx_PrintStringXY("[y=] - [trace] : slots",
+                    LCD_WIDTH - HELP_SLOTS_WIDTH - MARGIN_X,
+                    MARGIN_Y + FONT_SIZE * 3 + TEXT_PADDING * 2);
+  gfx_PrintStringXY("[mode] : restart",
+                    LCD_WIDTH - HELP_COLORS_WIDTH - MARGIN_X,
+                    MARGIN_Y + FONT_SIZE * 4 + TEXT_PADDING * 3);
+
+  for (unsigned guess = 0; guess < 8; guess++) {
+    unsigned x = MARGIN_X + TILE_SIZE / 2;
+    unsigned y =
+        MARGIN_Y + TILE_SIZE / 2 + (7 - guess) * (TILE_SEP_Y + TILE_SIZE);
+
+    // guesses
+    for (unsigned tile = 1; tile <= 4; tile++) {
+      gfx_SetColor(tile_colors[get_color_at(game.guesses[guess], tile)]);
+      gfx_FillCircle(x + (tile - 1) * (TILE_SIZE + TILE_SEP_X), y,
+                     TILE_SIZE / 2);
+      gfx_SetColor(0);
+      gfx_Circle(x + (tile - 1) * (TILE_SIZE + TILE_SEP_X), y, TILE_SIZE / 2);
+      if (game.cursor == tile && game.num_guesses == guess) {
+        gfx_Circle(x + (tile - 1) * (TILE_SIZE + TILE_SEP_X), y,
+                   TILE_SIZE / 2 - 1);
+      }
+    }
+
+    // results
+    unsigned result =
+        game.num_guesses > guess ? calc_result(game.guesses[guess]) : 0;
+    bool is_animating = guess == game.num_guesses - 1 &&
+                        game.animation_type == animation_type_reveal;
+    for (unsigned tile = 0; tile < 4; tile++) {
+      unsigned circX = x + 4 * (TILE_SIZE + TILE_SEP_X) -
+                       (RESULT_SIZE + RESULT_SEP) / 2 +
+                       tile % 2 * (RESULT_SIZE + RESULT_SEP);
+      unsigned circY = y - (RESULT_SIZE + RESULT_SEP) / 2 +
+                       tile / 2 * (RESULT_SIZE + RESULT_SEP);
+      bool show =
+          game.num_guesses > guess &&
+          (!is_animating || (3 - game.animation_frame * 2 / FPS >= tile));
+
+      if (show) {
+        gfx_SetColor(result_colors[(result >> (tile * 2)) & 0b11]);
+        gfx_FillCircle(circX, circY, RESULT_SIZE / 2);
+      }
+      gfx_SetColor(0);
+      gfx_Circle(circX, circY, RESULT_SIZE / 2);
+    }
+  }
+
+  // color choices
+  for (unsigned color = 1; color <= 6; color++) {
+    unsigned x = MARGIN_X + (TILE_SIZE + TILE_SEP_X) * 4 + COLUMN_SEP +
+                 TILE_SIZE / 2 + color * (TILE_SIZE + COLORS_SEP_X);
+    unsigned y = MARGIN_Y + TILE_SIZE / 2 + 7 * (TILE_SEP_Y + TILE_SIZE);
+    gfx_SetColor(tile_colors[color]);
+    gfx_SetTextBGColor(tile_colors[color]);
+    gfx_SetTextTransparentColor(tile_colors[color]);
+    gfx_SetTextFGColor(tile_text_colors[color]);
+    gfx_FillCircle(x, y, TILE_SIZE / 2);
+    gfx_SetTextXY(x - digit_lengths[color] / 2 + 1, y - FONT_SIZE / 2 + 1);
+    gfx_PrintUInt(color, 1);
+  }
+
+  // animations
+  switch (game.animation_type) {
+  case animation_type_none:
+  case animation_type_tile:
+  case animation_type_move:
+    break;
+  case animation_type_reveal: {
+    // already displayed in the code above
+    if (3 - game.animation_frame * 2 / FPS >=
+        (unsigned)__builtin_popcount(
+            calc_result(game.guesses[game.num_guesses - 1]))) {
+      stop_animation();
+    }
+    break;
+  }
+  }
+}
+
+bool step(void) {
+  if (game.animation_type) {
+    clock_t clk = clock();
+    if (clk - game.animation_last_frame > CLOCKS_PER_FRAME) {
+      game.animation_last_frame = clk;
+      if (!--game.animation_frame) {
+        game.animation_type = animation_type_none;
+      }
+    }
+  } else {
+    uint8_t key = os_GetCSC();
+    switch (key) {
+    case 0:
+      break;
+
+    case sk_Clear:
+      return false;
+
+    case sk_Yequ:
+      handle_tilesel(1);
+      break;
+    case sk_Window:
+      handle_tilesel(2);
+      break;
+    case sk_Zoom:
+      handle_tilesel(3);
+      break;
+    case sk_Trace:
+      handle_tilesel(4);
+      break;
+
+#define HANDLE(i)                                                              \
+  case sk_##i:                                                                 \
+    handle_colorsel(i);                                                        \
+    break
+
+      HANDLE(1);
+      HANDLE(2);
+      HANDLE(3);
+      HANDLE(4);
+      HANDLE(5);
+      HANDLE(6);
+
+#undef HANDLE
+    }
+  }
+
+  return true;
+}
+
+int main(void) {
+  gfx_Begin();
+  gfx_SetDrawBuffer();
+
+  for (unsigned i = 0; i < 10; i++) {
+    gfx_SetTextXY(0, 0);
+    gfx_PrintChar('0' + i);
+    digit_lengths[i] = gfx_GetTextX();
+  }
+
+  reset();
+
+  while (step()) {
+    draw();
+    gfx_SwapDraw();
+  }
+
+  gfx_End();
+
+  return 0;
+}
