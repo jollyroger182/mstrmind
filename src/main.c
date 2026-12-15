@@ -8,11 +8,7 @@
 #include <ti/screen.h>
 #include <time.h>
 
-#ifndef FPS
-#define FPS 4
-#endif
-
-#define CLOCKS_PER_FRAME ((CLOCKS_PER_SEC) / (FPS))
+#define CLOCKS_PER_REVEAL (CLOCKS_PER_SEC / 3)
 
 const uint8_t tile_colors[] = {255, 224, 70, 228, 28, 229, 113};
 const uint8_t tile_text_colors[] = {255, 255, 0, 0, 255, 0, 255};
@@ -38,11 +34,10 @@ typedef union {
 #define set_color_at(p, i, v)                                                  \
   ((p) = ((p) & ~(0b111 << ((i) * 3))) | (((v) & 0b111) << ((i) * 3)))
 
-#define start_animation(type, frames)                                          \
+#define start_animation(type)                                                  \
   do {                                                                         \
     game.animation_type = (type);                                              \
-    game.animation_frame = (frames);                                           \
-    game.animation_last_frame = clock();                                       \
+    game.animation_start = clock();                                            \
   } while (0)
 #define stop_animation()                                                       \
   do {                                                                         \
@@ -56,8 +51,7 @@ typedef struct {
   unsigned cursor;      // currently selected slot, 0-4, 0 for none selected
 
   animation_type_t animation_type;
-  unsigned animation_frame; // current frame of the animation, counting down
-  clock_t animation_last_frame;
+  clock_t animation_start;
   animation_data_t animation;
 } game_t;
 
@@ -102,7 +96,7 @@ void check_guess(void) {
     }
   }
   game.num_guesses++;
-  start_animation(animation_type_reveal, FPS * 2 - 1);
+  start_animation(animation_type_reveal);
 }
 
 void handle_del(void) {
@@ -164,8 +158,6 @@ void reset(void) {
   game.num_guesses = 0;
   game.cursor = 0;
   game.animation_type = animation_type_none;
-  game.animation_frame = 0;
-  game.animation_last_frame = clock();
 
   srand((unsigned)rtc_Time());
   unsigned used = 0; // bits 1-6 for choices 1-6
@@ -273,7 +265,7 @@ void draw(void) {
     for (unsigned tile = 0; tile < 4; tile++) {
       if (guess != game.num_guesses - 1 ||
           game.animation_type != animation_type_reveal ||
-          (3 - game.animation_frame * 2 / FPS >= tile)) {
+          ((clock() - game.animation_start) / CLOCKS_PER_REVEAL >= tile)) {
         gfx_SetColor(result_colors[(result >> (tile * 2)) & 0b11]);
         gfx_FillCircle(x, y, RESULT_SIZE / 2);
       }
@@ -324,7 +316,7 @@ void draw(void) {
     break;
   case animation_type_reveal: {
     // already displayed in the code above
-    if (3 - game.animation_frame * 2 / FPS >=
+    if ((clock() - game.animation_start) / CLOCKS_PER_REVEAL >=
         (unsigned)__builtin_popcount(
             calc_result(game.guesses[game.num_guesses - 1]))) {
       stop_animation();
@@ -335,15 +327,7 @@ void draw(void) {
 }
 
 bool step(void) {
-  if (game.animation_type) {
-    clock_t clk = clock();
-    if (clk - game.animation_last_frame > CLOCKS_PER_FRAME) {
-      game.animation_last_frame = clk;
-      if (!--game.animation_frame) {
-        game.animation_type = animation_type_none;
-      }
-    }
-  } else {
+  if (!game.animation_type) {
     uint8_t key = os_GetCSC();
     switch (key) {
     case 0:
