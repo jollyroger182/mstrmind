@@ -5,11 +5,11 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1795114768,
-        "narHash": "sha256-hfHMS8kIwxIbDoL2p8JUxnquj1Tu2Bpxri2Sa1pvyKA=",
+        "lastModified": 1797333445,
+        "narHash": "sha256-OVkYF0jEXSDGSr4YJuLE5vFve7B1fhaDsEHWstanFh4=",
         "owner": "jollyroger182",
         "repo": "cedev-nix",
-        "rev": "e3dcbc1ec374d9321a9718ec81643948f0267bd9",
+        "rev": "576b010e45e5a86f65eb4d063e4e137374a44b6f",
         "type": "github"
       },
       "original": {
