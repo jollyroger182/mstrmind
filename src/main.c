@@ -15,7 +15,7 @@
 #define CLOCKS_PER_FRAME ((CLOCKS_PER_SEC) / (FPS))
 
 const uint8_t tile_colors[] = {255, 224, 70, 228, 28, 229, 113};
-const uint8_t tile_text_colors[] = {0, 255, 0, 0, 255, 0, 255};
+const uint8_t tile_text_colors[] = {255, 255, 0, 0, 255, 0, 255};
 const uint8_t result_colors[] = {255, 181, 0, 224};
 unsigned digit_lengths[10]; // 0-9
 
@@ -169,22 +169,55 @@ void reset(void) {
 
 #define MARGIN_X 4
 #define MARGIN_Y 4
-#define TITLE_WIDTH 128
-#define HELP_SLOTS_WIDTH 132
-#define HELP_COLORS_WIDTH 102
-#define HELP_AUTHOR_WIDTH 159
-#define COLUMN_SEP 4
+#define COLUMN_SEP 8
 #define RESULT_SEP 5
 #define TILE_SEP_X 4
 #define TILE_SEP_Y 4
 #define COLORS_SEP_X 3
 #define TEXT_PADDING 8
 
+#define TITLE_WIDTH 128
+#define HELP_SLOTS_WIDTH 132
+#define HELP_COLORS_WIDTH 105
+#define HELP_AUTHOR_WIDTH 159
+#define ANSWER_WIDTH 48
+
 #define FONT_SIZE 8
 #define TILE_SIZE 25
 #define RESULT_SIZE 9
 
+void draw_tile(unsigned x, unsigned y, unsigned color_idx) {
+  gfx_SetTextFGColor(tile_text_colors[color_idx]);
+  gfx_SetTextBGColor(tile_colors[color_idx]);
+  gfx_SetTextTransparentColor(tile_colors[color_idx]);
+  gfx_SetColor(tile_colors[color_idx]);
+
+  gfx_FillCircle(x, y, TILE_SIZE / 2);
+  gfx_SetColor(0);
+  gfx_Circle(x, y, TILE_SIZE / 2);
+
+  gfx_SetTextXY(x - digit_lengths[color_idx] / 2 + 1, y - FONT_SIZE / 2 + 1);
+  gfx_PrintUInt(color_idx, 1);
+}
+
+/** prints text centered in both x and y at the given location */
+void draw_center_text(const char *str, unsigned x, unsigned y, unsigned fg,
+                      unsigned bg) {
+  gfx_SetTextFGColor(0);
+  gfx_SetTextBGColor(0);
+  gfx_SetTextTransparentColor(0);
+  gfx_PrintStringXY(str, 0, 0);
+  x -= gfx_GetTextX() / 2;
+
+  gfx_SetTextFGColor(fg);
+  gfx_SetTextBGColor(bg);
+  gfx_SetTextTransparentColor(bg);
+  gfx_PrintStringXY(str, x, y - FONT_SIZE / 2);
+}
+
 void draw(void) {
+  unsigned x, y;
+
   gfx_FillScreen(255);
 
   // help text
@@ -204,60 +237,70 @@ void draw(void) {
                     LCD_WIDTH - HELP_COLORS_WIDTH - MARGIN_X,
                     MARGIN_Y + FONT_SIZE * 4 + TEXT_PADDING * 3);
 
+  y = MARGIN_Y + TILE_SIZE / 2 + 7 * (TILE_SEP_Y + TILE_SIZE);
   for (unsigned guess = 0; guess < 8; guess++) {
-    unsigned x = MARGIN_X + TILE_SIZE / 2;
-    unsigned y =
-        MARGIN_Y + TILE_SIZE / 2 + (7 - guess) * (TILE_SEP_Y + TILE_SIZE);
+    x = MARGIN_X + TILE_SIZE / 2;
 
     // guesses
     for (unsigned tile = 1; tile <= 4; tile++) {
-      gfx_SetColor(tile_colors[get_color_at(game.guesses[guess], tile)]);
-      gfx_FillCircle(x + (tile - 1) * (TILE_SIZE + TILE_SEP_X), y,
-                     TILE_SIZE / 2);
-      gfx_SetColor(0);
-      gfx_Circle(x + (tile - 1) * (TILE_SIZE + TILE_SEP_X), y, TILE_SIZE / 2);
+      draw_tile(x, y, get_color_at(game.guesses[guess], tile));
       if (game.cursor == tile && game.num_guesses == guess) {
         gfx_Circle(x + (tile - 1) * (TILE_SIZE + TILE_SEP_X), y,
-                   TILE_SIZE / 2 - 1);
+                   TILE_SIZE / 2 + 1);
       }
+      x += TILE_SEP_X + TILE_SIZE;
     }
+
+    x -= (RESULT_SEP + RESULT_SIZE) / 2;
+    y -= (RESULT_SEP + RESULT_SIZE) / 2;
 
     // results
     unsigned result =
         game.num_guesses > guess ? calc_result(game.guesses[guess]) : 0;
-    bool is_animating = guess == game.num_guesses - 1 &&
-                        game.animation_type == animation_type_reveal;
     for (unsigned tile = 0; tile < 4; tile++) {
-      unsigned circX = x + 4 * (TILE_SIZE + TILE_SEP_X) -
-                       (RESULT_SIZE + RESULT_SEP) / 2 +
-                       tile % 2 * (RESULT_SIZE + RESULT_SEP);
-      unsigned circY = y - (RESULT_SIZE + RESULT_SEP) / 2 +
-                       tile / 2 * (RESULT_SIZE + RESULT_SEP);
-      bool show =
-          game.num_guesses > guess &&
-          (!is_animating || (3 - game.animation_frame * 2 / FPS >= tile));
-
-      if (show) {
+      if (guess != game.num_guesses - 1 ||
+          game.animation_type != animation_type_reveal ||
+          (3 - game.animation_frame * 2 / FPS >= tile)) {
         gfx_SetColor(result_colors[(result >> (tile * 2)) & 0b11]);
-        gfx_FillCircle(circX, circY, RESULT_SIZE / 2);
+        gfx_FillCircle(x, y, RESULT_SIZE / 2);
       }
       gfx_SetColor(0);
-      gfx_Circle(circX, circY, RESULT_SIZE / 2);
+      gfx_Circle(x, y, RESULT_SIZE / 2);
+
+      if (tile & 1) {
+        x -= (RESULT_SEP + RESULT_SIZE) / 2 * 2;
+        y += (RESULT_SEP + RESULT_SIZE) / 2 * 2;
+      } else {
+        x += (RESULT_SEP + RESULT_SIZE) / 2 * 2;
+      }
     }
+
+    y -= (RESULT_SEP + RESULT_SIZE) / 2 * 3 + TILE_SIZE + TILE_SEP_Y;
+  }
+
+  // answer
+  if (is_game_over && !game.animation_type) {
+    x = MARGIN_X + (TILE_SIZE + TILE_SEP_X) * 4 + TILE_SIZE + COLUMN_SEP +
+        TILE_SIZE / 2 + TILE_SIZE + COLORS_SEP_X;
+    y = MARGIN_Y + TILE_SIZE / 2 + 5 * (TILE_SEP_Y + TILE_SIZE);
+    for (unsigned tile = 1; tile <= 4; tile++) {
+      draw_tile(x, y, get_color_at(game.ans, tile));
+      x += TILE_SIZE + COLORS_SEP_X;
+    }
+
+    draw_center_text("Answer",
+                     x - (TILE_SIZE + COLORS_SEP_X) * 2 -
+                         (TILE_SIZE + COLORS_SEP_X) / 2,
+                     y - TILE_SIZE / 2 - TEXT_PADDING - FONT_SIZE / 2, 0, 255);
   }
 
   // color choices
+  x = MARGIN_X + (TILE_SIZE + TILE_SEP_X) * 4 + TILE_SIZE + COLUMN_SEP +
+      TILE_SIZE / 2;
+  y = MARGIN_Y + TILE_SIZE / 2 + 7 * (TILE_SEP_Y + TILE_SIZE);
   for (unsigned color = 1; color <= 6; color++) {
-    unsigned x = MARGIN_X + (TILE_SIZE + TILE_SEP_X) * 4 + COLUMN_SEP +
-                 TILE_SIZE / 2 + color * (TILE_SIZE + COLORS_SEP_X);
-    unsigned y = MARGIN_Y + TILE_SIZE / 2 + 7 * (TILE_SEP_Y + TILE_SIZE);
-    gfx_SetColor(tile_colors[color]);
-    gfx_SetTextBGColor(tile_colors[color]);
-    gfx_SetTextTransparentColor(tile_colors[color]);
-    gfx_SetTextFGColor(tile_text_colors[color]);
-    gfx_FillCircle(x, y, TILE_SIZE / 2);
-    gfx_SetTextXY(x - digit_lengths[color] / 2 + 1, y - FONT_SIZE / 2 + 1);
-    gfx_PrintUInt(color, 1);
+    draw_tile(x, y, color);
+    x += TILE_SIZE + COLORS_SEP_X;
   }
 
   // animations
