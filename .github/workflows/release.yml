@@ -24,7 +24,7 @@ jobs:
 
       - run: nix build -o .toolchain
 
-      - shell: nix develop --command bash -c {0}
+      - shell: nix develop --command bash {0}
         run: make
 
       - uses: softprops/action-gh-release@v3
