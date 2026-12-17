@@ -1,3 +1,4 @@
+#include <debug.h>
 #include <graphx.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -10,6 +11,44 @@
 
 #define ANIMATION_CLOCKS_REVEAL (CLOCKS_PER_SEC / 3)
 #define ANIMATION_CLOCKS_TILE (CLOCKS_PER_SEC / 4)
+
+#ifndef NDEBUG
+
+#define __startprof(id)                                                        \
+  do {                                                                         \
+    __proftimers[(id)] = clock();                                              \
+  } while (0)
+
+#define __stopprof(id)                                                         \
+  do {                                                                         \
+    dbg_printf("[%s] clocks: %lu\n", __profstrings[(id)],                      \
+               clock() - __proftimers[(id)]);                                  \
+  } while (0)
+
+#define PROF_DRAW 0
+#define PROF_STEP 1
+#define PROF_GUESSES 2
+#define PROF_ANSWERS 3
+#define PROF_ANIMATION 4
+#define PROF_COLORS 5
+#define PROF_CALC_RESULT 6
+#define PROF_GUESS 7
+#define PROF_RESULT 8
+#define PROF_MAX 9
+
+static clock_t __proftimers[PROF_MAX];
+
+static const char *__profstrings[PROF_MAX] = {
+    "draw()",        "step()",         "draw.guesses",
+    "draw.answers",  "draw.animation", "draw.colors",
+    "calc_result()", "draw.guess",     "draw.result"};
+
+#else
+
+#define __startprof(tag) /* no-op */
+#define __stopprof(tag)  /* no-op */
+
+#endif
 
 #define CURSOR_NONE 4
 
@@ -64,6 +103,7 @@ game_t game;
    (game.num_guesses != 0 && game.ans == game.guesses[game.num_guesses - 1]))
 
 unsigned calc_result(unsigned guess) {
+  __startprof(PROF_CALC_RESULT);
   uint8_t pos[7];
   memset(pos, CURSOR_NONE, sizeof(pos));
   for (unsigned i = 0; i < 4; i++) {
@@ -85,6 +125,7 @@ unsigned calc_result(unsigned guess) {
   while (black--) {
     result = (result << 2) | 0b10;
   }
+  __stopprof(PROF_CALC_RESULT);
   return result;
 }
 
@@ -219,9 +260,9 @@ void draw_tile(unsigned x, unsigned y, unsigned color_idx) {
   gfx_SetTextTransparentColor(tile_colors[color_idx]);
   gfx_SetColor(tile_colors[color_idx]);
 
-  gfx_FillCircle(x, y, TILE_SIZE / 2);
+  gfx_FillCircle_NoClip(x, y, TILE_SIZE / 2);
   gfx_SetColor(0);
-  gfx_Circle(x, y, TILE_SIZE / 2);
+  gfx_Circle_NoClip(x, y, TILE_SIZE / 2);
 
   gfx_SetTextXY(x - digit_lengths[color_idx] / 2 + 1, y - FONT_SIZE / 2 + 1);
   gfx_PrintUInt(color_idx, 1);
@@ -264,41 +305,48 @@ void draw(void) {
                     LCD_WIDTH - HELP_COLORS_WIDTH - MARGIN_X,
                     MARGIN_Y + FONT_SIZE * 4 + LABEL_SEP_Y * 3);
 
-  // dbg
-
+  __startprof(PROF_GUESSES);
   y = MARGIN_Y + TILE_SIZE / 2 + 7 * (TILE_SEP_Y + TILE_SIZE);
   for (unsigned guess = 0; guess < 8; guess++) {
     x = MARGIN_X + TILE_SIZE / 2;
 
     // guesses
+    __startprof(PROF_GUESS);
     for (unsigned tile = 0; tile < 4; tile++) {
       draw_tile(GUESS_CX(tile), GUESS_CY(guess),
-                (game.animation_type != animation_type_tile ||
-                 game.animation.tile.index != tile || guess != game.num_guesses)
+                (guess != game.num_guesses ||
+                 game.animation_type != animation_type_tile ||
+                 game.animation.tile.index != tile)
                     ? get_color_at(game.guesses[guess], tile)
                     : 0);
-      if (game.cursor == tile && game.num_guesses == guess) {
-        gfx_Circle(GUESS_CX(tile), GUESS_CY(guess), TILE_SIZE / 2 + 1);
+      if (game.num_guesses == guess && game.cursor == tile) {
+        gfx_Circle_NoClip(GUESS_CX(tile), GUESS_CY(guess), TILE_SIZE / 2 + 1);
       }
       x += TILE_SEP_X + TILE_SIZE;
     }
+    __stopprof(PROF_GUESS);
 
     x -= (RESULT_SEP + RESULT_SIZE) / 2;
     y -= (RESULT_SEP + RESULT_SIZE) / 2;
 
     // results
+    __startprof(PROF_RESULT);
     unsigned result =
         game.num_guesses > guess ? calc_result(game.guesses[guess]) : 0;
+    int revealed_tiles =
+        guess == game.num_guesses - 1 &&
+                game.animation_type == animation_type_reveal
+            ? (clock() - game.animation_start) / ANIMATION_CLOCKS_REVEAL
+            : -1;
     for (unsigned tile = 0; tile < 4; tile++) {
       if (guess != game.num_guesses - 1 ||
           game.animation_type != animation_type_reveal ||
-          ((clock() - game.animation_start) / ANIMATION_CLOCKS_REVEAL >=
-           tile)) {
+          (revealed_tiles >= (int)tile)) {
         gfx_SetColor(result_colors[(result >> (tile * 2)) & 0b11]);
-        gfx_FillCircle(x, y, RESULT_SIZE / 2);
+        gfx_FillCircle_NoClip(x, y, RESULT_SIZE / 2);
       }
       gfx_SetColor(0);
-      gfx_Circle(x, y, RESULT_SIZE / 2);
+      gfx_Circle_NoClip(x, y, RESULT_SIZE / 2);
 
       if (tile & 1) {
         x -= (RESULT_SEP + RESULT_SIZE) / 2 * 2;
@@ -307,11 +355,14 @@ void draw(void) {
         x += (RESULT_SEP + RESULT_SIZE) / 2 * 2;
       }
     }
+    __stopprof(PROF_RESULT);
 
     y -= (RESULT_SEP + RESULT_SIZE) / 2 * 3 + TILE_SIZE + TILE_SEP_Y;
   }
+  __stopprof(PROF_GUESSES);
 
   // answer
+  __startprof(PROF_ANSWERS);
   if (is_game_over && !game.animation_type) {
     x = MARGIN_X + (TILE_SIZE + TILE_SEP_X) * 4 + TILE_SIZE + COLUMN_SEP +
         TILE_SIZE / 2 + TILE_SIZE + COLORS_SEP_X;
@@ -326,8 +377,10 @@ void draw(void) {
                          (TILE_SIZE + COLORS_SEP_X) / 2,
                      y - TILE_SIZE / 2 - LABEL_SEP_Y - FONT_SIZE / 2, 0, 255);
   }
+  __stopprof(PROF_ANSWERS);
 
   // color choices
+  __startprof(PROF_COLORS);
   uint8_t pos[7] = {0};
   if (!is_game_over) {
     for (unsigned tile = 0; tile < 4; tile++) {
@@ -339,8 +392,10 @@ void draw(void) {
       draw_tile(COLOR_CX(color), COLOR_CY, color);
     }
   }
+  __stopprof(PROF_COLORS);
 
   // animations
+  __startprof(PROF_ANIMATION);
   switch (game.animation_type) {
   case animation_type_none:
     break;
@@ -376,9 +431,12 @@ void draw(void) {
     break;
   }
   }
+  __stopprof(PROF_ANIMATION);
 }
 
 bool step(void) {
+  __startprof(PROF_STEP);
+
   if (!game.animation_type) {
     uint8_t key = os_GetCSC();
     switch (key) {
@@ -425,6 +483,8 @@ bool step(void) {
     }
   }
 
+  __stopprof(PROF_STEP);
+
   return true;
 }
 
@@ -441,7 +501,9 @@ int main(void) {
   reset();
 
   while (step()) {
+    __startprof(PROF_DRAW);
     draw();
+    __stopprof(PROF_DRAW);
     gfx_SwapDraw();
   }
 
