@@ -10,6 +10,8 @@
 
 #define CLOCKS_PER_REVEAL (CLOCKS_PER_SEC / 3)
 
+#define CURSOR_NONE 4
+
 const uint8_t tile_colors[] = {255, 224, 70, 228, 28, 229, 113};
 const uint8_t tile_text_colors[] = {255, 255, 0, 0, 255, 0, 255};
 const uint8_t result_colors[] = {255, 181, 0, 224};
@@ -28,9 +30,9 @@ typedef union {
   } tile;
 } animation_data_t;
 
-/** get the color at the given 1-based index in this pack */
+/** get the color at the given 0-based index in this pack */
 #define get_color_at(p, i) (((p) >> ((i) * 3)) & 0b111)
-/** set the color at the given 1-based index in this pack */
+/** set the color at the given 0-based index in this pack */
 #define set_color_at(p, i, v)                                                  \
   ((p) = ((p) & ~(0b111 << ((i) * 3))) | (((v) & 0b111) << ((i) * 3)))
 
@@ -62,16 +64,17 @@ game_t game;
    (game.num_guesses != 0 && game.ans == game.guesses[game.num_guesses - 1]))
 
 unsigned calc_result(unsigned guess) {
-  uint8_t pos[7] = {0};
-  for (unsigned i = 1; i <= 4; i++) {
+  uint8_t pos[7];
+  memset(pos, CURSOR_NONE, sizeof(pos));
+  for (unsigned i = 0; i < 4; i++) {
     pos[get_color_at(game.ans, i)] = i;
   }
   unsigned black = 0, white = 0;
-  for (unsigned i = 1; i <= 4; i++) {
+  for (unsigned i = 0; i < 4; i++) {
     unsigned guessed = get_color_at(guess, i);
     if (pos[guessed] == i) {
       black++;
-    } else if (pos[guessed]) {
+    } else if (pos[guessed] != CURSOR_NONE) {
       white++;
     }
   }
@@ -90,7 +93,7 @@ void check_guess(void) {
   if (is_game_over) {
     return;
   }
-  for (unsigned i = 1; i <= 4; i++) {
+  for (unsigned i = 0; i < 4; i++) {
     if (!get_color_at(game.guesses[game.num_guesses], i)) {
       return;
     }
@@ -116,7 +119,7 @@ void handle_tilesel(unsigned num) {
     return;
   }
   if (game.cursor == num) {
-    game.cursor = 0;
+    game.cursor = CURSOR_NONE;
   } else if (get_color_at(game.guesses[game.num_guesses], num)) {
     set_color_at(game.guesses[game.num_guesses], num, 0);
   } else {
@@ -128,40 +131,37 @@ void handle_colorsel(unsigned num) {
   if (is_game_over) {
     return;
   }
-  for (unsigned tile = 1; tile <= 4; tile++) {
+  for (unsigned tile = 0; tile < 4; tile++) {
     unsigned color = get_color_at(game.guesses[game.num_guesses], tile);
     if (color == num) {
       return;
     }
   }
-  if (game.cursor) {
+  if (game.cursor != CURSOR_NONE) {
     set_color_at(game.guesses[game.num_guesses], game.cursor, num);
     check_guess();
-    game.cursor = 0;
+    game.cursor = CURSOR_NONE;
   } else {
-    unsigned tile;
-    for (tile = 1; tile <= 4; tile++) {
+    for (unsigned tile = 0; tile < 4; tile++) {
       unsigned color = get_color_at(game.guesses[game.num_guesses], tile);
       if (!color) {
+        set_color_at(game.guesses[game.num_guesses], tile, num);
+        check_guess();
         break;
       }
     }
-    if (tile != 5) {
-      set_color_at(game.guesses[game.num_guesses], tile, num);
-    }
-    check_guess();
   }
 }
 
 void reset(void) {
   memset(game.guesses, 0, sizeof(game.guesses));
   game.num_guesses = 0;
-  game.cursor = 0;
+  game.cursor = CURSOR_NONE;
   game.animation_type = animation_type_none;
 
   srand((unsigned)rtc_Time());
   unsigned used = 0; // bits 1-6 for choices 1-6
-  for (unsigned i = 1; i <= 4; i++) {
+  for (unsigned i = 0; i < 4; i++) {
     unsigned cur;
     do {
       cur = (unsigned)rand() % 6 + 1;
@@ -261,8 +261,8 @@ void draw(void) {
     // guesses
     for (unsigned tile = 0; tile < 4; tile++) {
       draw_tile(GUESS_CX(tile), GUESS_CY(guess),
-                get_color_at(game.guesses[guess], tile + 1));
-      if (game.cursor == tile + 1 && game.num_guesses == guess) {
+                get_color_at(game.guesses[guess], tile));
+      if (game.cursor == tile && game.num_guesses == guess) {
         gfx_Circle(GUESS_CX(tile), GUESS_CY(guess), TILE_SIZE / 2 + 1);
       }
       x += TILE_SEP_X + TILE_SIZE;
@@ -300,7 +300,7 @@ void draw(void) {
     x = MARGIN_X + (TILE_SIZE + TILE_SEP_X) * 4 + TILE_SIZE + COLUMN_SEP +
         TILE_SIZE / 2 + TILE_SIZE + COLORS_SEP_X;
     y = MARGIN_Y + TILE_SIZE / 2 + 5 * (TILE_SEP_Y + TILE_SIZE);
-    for (unsigned tile = 1; tile <= 4; tile++) {
+    for (unsigned tile = 0; tile < 4; tile++) {
       draw_tile(x, y, get_color_at(game.ans, tile));
       x += TILE_SIZE + COLORS_SEP_X;
     }
@@ -357,16 +357,16 @@ bool step(void) {
       break;
 
     case sk_Yequ:
-      handle_tilesel(1);
+      handle_tilesel(0);
       break;
     case sk_Window:
-      handle_tilesel(2);
+      handle_tilesel(1);
       break;
     case sk_Zoom:
-      handle_tilesel(3);
+      handle_tilesel(2);
       break;
     case sk_Trace:
-      handle_tilesel(4);
+      handle_tilesel(3);
       break;
 
 #define HANDLE(i)                                                              \
