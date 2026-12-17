@@ -384,7 +384,10 @@ void draw(void) {
   uint8_t pos[7] = {0};
   if (!is_game_over) {
     for (unsigned tile = 0; tile < 4; tile++) {
-      pos[get_color_at(game.guesses[game.num_guesses], tile)] = tile + 1;
+      pos[get_color_at(game.guesses[game.animation_type == animation_type_reveal
+                                        ? game.num_guesses - 1
+                                        : game.num_guesses],
+                       tile)] = tile + 1;
     }
   }
   for (unsigned color = 1; color <= 6; color++) {
