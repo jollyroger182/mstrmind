@@ -53,7 +53,7 @@ static const char *__profstrings[PROF_MAX] = {
 
 #define CURSOR_NONE 4
 
-const uint8_t tile_colors[] = {255, 224, 70, 228, 28, 229, 113};
+const uint8_t tile_colors[] = {255, 224, 70, 228, 28, 229, 113, 63, 74};
 const uint8_t tile_text_colors[] = {255, 255, 0, 0, 255, 0, 255};
 const uint8_t result_colors[] = {255, 181, 0, 224};
 unsigned digit_lengths[10]; // 0-9
