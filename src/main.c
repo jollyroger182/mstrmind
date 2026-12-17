@@ -8,7 +8,8 @@
 #include <ti/screen.h>
 #include <time.h>
 
-#define CLOCKS_PER_REVEAL (CLOCKS_PER_SEC / 3)
+#define ANIMATION_CLOCKS_REVEAL (CLOCKS_PER_SEC / 3)
+#define ANIMATION_CLOCKS_TILE (CLOCKS_PER_SEC / 4)
 
 #define CURSOR_NONE 4
 
@@ -20,7 +21,6 @@ unsigned digit_lengths[10]; // 0-9
 typedef enum {
   animation_type_none = 0,
   animation_type_tile,  // a tile moves to the current guess section
-  animation_type_move,  // a guess moves into the guesses section
   animation_type_reveal // a guess's accuracy is being revealed
 } animation_type_t;
 
@@ -139,18 +139,23 @@ void handle_colorsel(unsigned num) {
   }
   if (game.cursor != CURSOR_NONE) {
     set_color_at(game.guesses[game.num_guesses], game.cursor, num);
-    check_guess();
+    game.animation.tile.index = game.cursor;
     game.cursor = CURSOR_NONE;
+    goto finish_sel;
   } else {
     for (unsigned tile = 0; tile < 4; tile++) {
       unsigned color = get_color_at(game.guesses[game.num_guesses], tile);
       if (!color) {
         set_color_at(game.guesses[game.num_guesses], tile, num);
-        check_guess();
-        break;
+        game.animation.tile.index = tile;
+        goto finish_sel;
       }
     }
+    return;
   }
+
+finish_sel:
+  start_animation(animation_type_tile);
 }
 
 void reset(void) {
@@ -195,11 +200,18 @@ void reset(void) {
 // top-left positions
 #define GUESSES_X (MARGIN_X)
 #define GUESSES_Y (MARGIN_Y)
+#define COLORS_X                                                               \
+  (MARGIN_X + (TILE_SIZE + TILE_SEP_X) * 4 + TILE_SIZE + COLUMN_SEP)
+#define COLORS_Y (MARGIN_Y + 7 * (TILE_SEP_Y + TILE_SIZE))
 
 #define GUESS_CX(tile)                                                         \
   (GUESSES_X + TILE_SIZE / 2 + (TILE_SIZE + TILE_SEP_X) * (tile))
 #define GUESS_CY(guess)                                                        \
   (GUESSES_Y + TILE_SIZE / 2 + (TILE_SIZE + TILE_SEP_Y) * (7 - (guess)))
+// color from 1-6
+#define COLOR_CX(color)                                                        \
+  (COLORS_X + TILE_SIZE / 2 + (TILE_SIZE + COLORS_SEP_X) * ((color) - 1))
+#define COLOR_CY (COLORS_Y + TILE_SIZE / 2)
 
 void draw_tile(unsigned x, unsigned y, unsigned color_idx) {
   gfx_SetTextFGColor(tile_text_colors[color_idx]);
@@ -261,7 +273,10 @@ void draw(void) {
     // guesses
     for (unsigned tile = 0; tile < 4; tile++) {
       draw_tile(GUESS_CX(tile), GUESS_CY(guess),
-                get_color_at(game.guesses[guess], tile));
+                (game.animation_type != animation_type_tile ||
+                 game.animation.tile.index != tile || guess != game.num_guesses)
+                    ? get_color_at(game.guesses[guess], tile)
+                    : 0);
       if (game.cursor == tile && game.num_guesses == guess) {
         gfx_Circle(GUESS_CX(tile), GUESS_CY(guess), TILE_SIZE / 2 + 1);
       }
@@ -277,7 +292,8 @@ void draw(void) {
     for (unsigned tile = 0; tile < 4; tile++) {
       if (guess != game.num_guesses - 1 ||
           game.animation_type != animation_type_reveal ||
-          ((clock() - game.animation_start) / CLOCKS_PER_REVEAL >= tile)) {
+          ((clock() - game.animation_start) / ANIMATION_CLOCKS_REVEAL >=
+           tile)) {
         gfx_SetColor(result_colors[(result >> (tile * 2)) & 0b11]);
         gfx_FillCircle(x, y, RESULT_SIZE / 2);
       }
@@ -312,23 +328,47 @@ void draw(void) {
   }
 
   // color choices
-  x = MARGIN_X + (TILE_SIZE + TILE_SEP_X) * 4 + TILE_SIZE + COLUMN_SEP +
-      TILE_SIZE / 2;
-  y = MARGIN_Y + TILE_SIZE / 2 + 7 * (TILE_SEP_Y + TILE_SIZE);
+  uint8_t pos[7] = {0};
+  if (!is_game_over) {
+    for (unsigned tile = 0; tile < 4; tile++) {
+      pos[get_color_at(game.guesses[game.num_guesses], tile)] = tile + 1;
+    }
+  }
   for (unsigned color = 1; color <= 6; color++) {
-    draw_tile(x, y, color);
-    x += TILE_SIZE + COLORS_SEP_X;
+    if (!pos[color]) {
+      draw_tile(COLOR_CX(color), COLOR_CY, color);
+    }
   }
 
   // animations
   switch (game.animation_type) {
   case animation_type_none:
-  case animation_type_tile:
-  case animation_type_move:
     break;
+  case animation_type_tile: {
+    clock_t elapsed = clock() - game.animation_start;
+    unsigned color =
+        get_color_at(game.guesses[game.num_guesses], game.animation.tile.index);
+
+    int startX = COLOR_CX(color);
+    int endX = GUESS_CX(game.animation.tile.index);
+    int x =
+        startX + (endX - startX) * (long)elapsed / (long)ANIMATION_CLOCKS_TILE;
+
+    int startY = COLOR_CY;
+    int endY = GUESS_CY(game.num_guesses);
+    int y =
+        startY + (endY - startY) * (long)elapsed / (long)ANIMATION_CLOCKS_TILE;
+
+    draw_tile(x < endX ? endX : x, y < endY ? endY : y, color);
+    if (elapsed > ANIMATION_CLOCKS_TILE) {
+      stop_animation();
+      check_guess();
+    }
+    break;
+  }
   case animation_type_reveal: {
     // already displayed in the code above
-    if ((clock() - game.animation_start) / CLOCKS_PER_REVEAL >=
+    if ((clock() - game.animation_start) / ANIMATION_CLOCKS_REVEAL >=
         (unsigned)__builtin_popcount(
             calc_result(game.guesses[game.num_guesses - 1]))) {
       stop_animation();
