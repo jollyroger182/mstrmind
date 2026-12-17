@@ -1,4 +1,5 @@
 #include <debug.h>
+#include <fileioc.h>
 #include <graphx.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -57,6 +58,8 @@ const uint8_t tile_text_colors[] = {255, 255, 0, 0, 255, 0, 255};
 const uint8_t result_colors[] = {255, 181, 0, 224};
 unsigned digit_lengths[10]; // 0-9
 
+typedef enum { screen_game, screen_data } screen_t;
+
 typedef enum {
   animation_type_none = 0,
   animation_type_tile,  // a tile moves to the current guess section
@@ -86,6 +89,8 @@ typedef union {
   } while (0)
 
 typedef struct {
+  screen_t screen;
+
   unsigned ans;         // packed answer
   unsigned guesses[8];  // packed guesses
   unsigned num_guesses; // number of guesses already made
@@ -96,7 +101,66 @@ typedef struct {
   animation_data_t animation;
 } game_t;
 
-game_t game;
+static game_t game;
+
+#define SAVE_DATA_FILENAME "MSTMDSAV"
+#define SAVE_DATA_MAGIC 0x8a4d02
+
+typedef struct {
+  unsigned magic;
+  unsigned plays[8];      // plays solved in N-1 rounds
+  unsigned started_plays; // total number of plays started
+  unsigned failed_plays;  // plays not solved in 8 rounds
+} save_data_t;
+
+static save_data_t save_data = {.magic = SAVE_DATA_MAGIC, .plays = {0}};
+
+static void load_save_data(void) {
+  uint8_t var = ti_Open(SAVE_DATA_FILENAME, "r");
+  if (!var) {
+    return;
+  }
+
+  save_data_t read_buf;
+
+  if (ti_GetSize(var) != sizeof(save_data_t)) {
+    goto end;
+  }
+
+  ti_Read(&read_buf, sizeof(save_data_t), 1, var);
+  if (read_buf.magic != SAVE_DATA_MAGIC) {
+    goto end;
+  }
+
+  memcpy(&save_data, &read_buf, sizeof(save_data_t));
+
+end:
+  ti_Close(var);
+  return;
+}
+
+/** store save data, return true on success */
+static bool store_save_data(void) {
+  bool result = false;
+
+  uint8_t var = ti_Open(SAVE_DATA_FILENAME, "w");
+  if (!var) {
+    return false;
+  }
+
+  size_t written = ti_Write(&save_data, sizeof(save_data_t), 1, var);
+  if (!written) {
+    goto end;
+  }
+
+  ti_SetArchiveStatus(true, var);
+
+  result = true;
+
+end:
+  ti_Close(var);
+  return result;
+}
 
 #define is_game_over                                                           \
   (game.num_guesses >= 8 ||                                                    \
@@ -141,6 +205,14 @@ static void check_guess(void) {
   }
   game.num_guesses++;
   start_animation(animation_type_reveal);
+  if (is_game_over) {
+    if (game.ans == game.guesses[game.num_guesses - 1]) {
+      save_data.plays[game.num_guesses - 1]++;
+    } else {
+      save_data.failed_plays++;
+    }
+    store_save_data();
+  }
 }
 
 static void handle_del(void) {
@@ -200,6 +272,7 @@ finish_sel:
 }
 
 static void reset(void) {
+  game.screen = screen_game;
   memset(game.guesses, 0, sizeof(game.guesses));
   game.num_guesses = 0;
   game.cursor = CURSOR_NONE;
@@ -215,6 +288,9 @@ static void reset(void) {
     set_color_at(game.ans, i, cur);
     used |= 1 << cur;
   }
+
+  save_data.started_plays++;
+  store_save_data();
 }
 
 #define MARGIN_X 4
@@ -283,7 +359,7 @@ static void draw_center_text(const char *str, unsigned x, unsigned y,
   gfx_PrintStringXY(str, x, y - FONT_SIZE / 2);
 }
 
-static void draw(void) {
+static void draw_game(void) {
   unsigned x, y;
 
   gfx_FillScreen(255);
@@ -381,17 +457,18 @@ static void draw(void) {
 
   // color choices
   __startprof(PROF_COLORS);
-  uint8_t pos[7] = {0};
-  if (!is_game_over) {
+  unsigned used = 0;
+  if (game.num_guesses < 8 || game.animation_type == animation_type_reveal) {
     for (unsigned tile = 0; tile < 4; tile++) {
-      pos[get_color_at(game.guesses[game.animation_type == animation_type_reveal
-                                        ? game.num_guesses - 1
-                                        : game.num_guesses],
-                       tile)] = tile + 1;
+      used |= 1 << get_color_at(
+                  game.guesses[game.animation_type == animation_type_reveal
+                                   ? game.num_guesses - 1
+                                   : game.num_guesses],
+                  tile);
     }
   }
   for (unsigned color = 1; color <= 6; color++) {
-    if (!pos[color]) {
+    if (!(used & (1 << color))) {
       draw_tile(COLOR_CX(color), COLOR_CY, color);
     }
   }
@@ -435,6 +512,21 @@ static void draw(void) {
   }
   }
   __stopprof(PROF_ANIMATION);
+}
+
+static void draw_data(void) {
+  // gfx_PrintStringXY(const char *string, int x, int y)
+}
+
+static void draw(void) {
+  switch (game.screen) {
+  case screen_game:
+    draw_game();
+    break;
+  case screen_data:
+    draw_data();
+    break;
+  }
 }
 
 static bool step(void) {
@@ -491,9 +583,18 @@ static bool step(void) {
   return true;
 }
 
-int main(void) {
+static void before_gc(void) { gfx_End(); }
+static void after_gc(void) {
   gfx_Begin();
   gfx_SetDrawBuffer();
+}
+
+int main(void) {
+  load_save_data();
+
+  gfx_Begin();
+  gfx_SetDrawBuffer();
+  ti_SetGCBehavior(before_gc, after_gc);
 
   for (unsigned i = 0; i < 10; i++) {
     gfx_SetTextXY(0, 0);
@@ -511,6 +612,7 @@ int main(void) {
   }
 
   gfx_End();
+  ti_SetGCBehavior(NULL, NULL);
 
   return 0;
 }
