@@ -301,13 +301,18 @@ static void reset(void) {
 #define TILE_SEP_Y 4
 #define COLORS_SEP_X 3
 #define LABEL_SEP_Y 8
+#define GRAPH_LABEL_SEP_Y 4
 
 // string widths
 #define TITLE_WIDTH 128
 #define HELP_SLOTS_WIDTH 132
 #define HELP_COLORS_WIDTH 105
 #define HELP_AUTHOR_WIDTH 159
+#define HELP_STATS_WIDTH 89
 #define ANSWER_WIDTH 48
+
+#define STATS_TITLE_WIDTH 144
+#define STATS_BACK_WIDTH 83
 
 // sizes
 #define FONT_SIZE 8
@@ -380,6 +385,8 @@ static void draw_game(void) {
   gfx_PrintStringXY("[mode] : restart",
                     LCD_WIDTH - HELP_COLORS_WIDTH - MARGIN_X,
                     MARGIN_Y + FONT_SIZE * 4 + LABEL_SEP_Y * 3);
+  gfx_PrintStringXY("[vars] : stats", LCD_WIDTH - HELP_STATS_WIDTH - MARGIN_X,
+                    MARGIN_Y + FONT_SIZE * 5 + LABEL_SEP_Y * 4);
 
   __startprof(PROF_GUESSES);
   y = MARGIN_Y + TILE_SIZE / 2 + 7 * (TILE_SEP_Y + TILE_SIZE);
@@ -515,7 +522,69 @@ static void draw_game(void) {
 }
 
 static void draw_data(void) {
-  // gfx_PrintStringXY(const char *string, int x, int y)
+  gfx_FillScreen(255);
+
+  gfx_SetColor(0);
+  gfx_SetTextFGColor(0);
+  gfx_SetTextBGColor(255);
+  gfx_SetTextTransparentColor(255);
+
+  gfx_SetTextScale(2, 2);
+  gfx_PrintStringXY("MSTRSTATS", LCD_WIDTH - STATS_TITLE_WIDTH - MARGIN_X,
+                    MARGIN_Y);
+  // gfx_PrintUInt(gfx_GetTextX() - (), 1);
+  gfx_SetTextScale(1, 1);
+  gfx_PrintStringXY("[vars] : back", LCD_WIDTH - STATS_BACK_WIDTH - MARGIN_X,
+                    MARGIN_Y + FONT_SIZE * 2 + LABEL_SEP_Y * 1);
+
+  gfx_PrintStringXY("Games started: ", MARGIN_X, MARGIN_Y);
+  gfx_PrintUInt(save_data.started_plays, 1);
+
+  gfx_PrintStringXY("Games failed: ", MARGIN_X,
+                    MARGIN_Y + FONT_SIZE + LABEL_SEP_Y);
+  gfx_PrintUInt(save_data.failed_plays, 1);
+
+  unsigned startY = MARGIN_Y + FONT_SIZE * 2 + LABEL_SEP_Y * 3;
+  unsigned endY = LCD_HEIGHT - MARGIN_Y - FONT_SIZE - LABEL_SEP_Y;
+
+  gfx_PrintStringXY("Plays  ", MARGIN_X,
+                    MARGIN_Y + FONT_SIZE * 2 + LABEL_SEP_Y * 3);
+  unsigned startX = gfx_GetTextX();
+
+  gfx_PrintStringXY("Solved in", MARGIN_X, endY + LABEL_SEP_Y);
+  unsigned startX2 = gfx_GetTextX();
+  startX = startX2 > startX ? startX2 : startX;
+
+  unsigned endX = LCD_WIDTH - MARGIN_X;
+
+  unsigned segmentWidth = (endX - startX) / 8;
+  unsigned barWidth = segmentWidth * 4 / 5;
+  unsigned maxBarHeight = endY - startY - GRAPH_LABEL_SEP_Y - FONT_SIZE;
+
+  gfx_VertLine_NoClip(startX, startY, endY - startY);
+  gfx_HorizLine_NoClip(startX, endY, endX - startX);
+
+  unsigned maxPlays = 0;
+  for (unsigned i = 0; i < 8; i++) {
+    maxPlays = save_data.plays[i] > maxPlays ? save_data.plays[i] : maxPlays;
+    gfx_SetTextXY(startX + segmentWidth / 2 + segmentWidth * i -
+                      digit_lengths[i + 1] / 2 + 1,
+                  endY + LABEL_SEP_Y);
+    gfx_PrintUInt(i + 1, 1);
+  }
+
+  for (unsigned i = 0; i < 8; i++) {
+    unsigned height =
+        maxPlays ? maxBarHeight * save_data.plays[i] / maxPlays : 0;
+    gfx_SetColor(tile_colors[i + 1]);
+    gfx_FillRectangle_NoClip(startX + (segmentWidth - barWidth) / 2 +
+                                 segmentWidth * i,
+                             endY - height, barWidth, height);
+    gfx_SetTextXY(startX + segmentWidth / 2 + segmentWidth * i -
+                      digit_lengths[i + 1] / 2 + 1,
+                  endY - height - GRAPH_LABEL_SEP_Y - FONT_SIZE);
+    gfx_PrintUInt(save_data.plays[i], 1);
+  }
 }
 
 static void draw(void) {
@@ -532,50 +601,70 @@ static void draw(void) {
 static bool step(void) {
   __startprof(PROF_STEP);
 
-  if (!game.animation_type) {
-    uint8_t key = os_GetCSC();
-    switch (key) {
-    case 0:
-      break;
+  uint8_t key = os_GetCSC();
 
-    case sk_Clear:
-      return false;
+  switch (game.screen) {
+  case screen_game:
+    if (!game.animation_type) {
+      switch (key) {
+      case 0:
+        break;
 
-    case sk_Mode:
-      reset();
-      break;
+      case sk_Clear:
+        return false;
 
-    case sk_Del:
-      handle_del();
-      break;
+      case sk_Vars:
+        game.screen = screen_data;
+        break;
 
-    case sk_Yequ:
-      handle_tilesel(0);
-      break;
-    case sk_Window:
-      handle_tilesel(1);
-      break;
-    case sk_Zoom:
-      handle_tilesel(2);
-      break;
-    case sk_Trace:
-      handle_tilesel(3);
-      break;
+      case sk_Mode:
+        reset();
+        break;
+
+      case sk_Del:
+        handle_del();
+        break;
+
+      case sk_Yequ:
+        handle_tilesel(0);
+        break;
+      case sk_Window:
+        handle_tilesel(1);
+        break;
+      case sk_Zoom:
+        handle_tilesel(2);
+        break;
+      case sk_Trace:
+        handle_tilesel(3);
+        break;
 
 #define HANDLE(i)                                                              \
   case sk_##i:                                                                 \
     handle_colorsel(i);                                                        \
     break
 
-      HANDLE(1);
-      HANDLE(2);
-      HANDLE(3);
-      HANDLE(4);
-      HANDLE(5);
-      HANDLE(6);
+        HANDLE(1);
+        HANDLE(2);
+        HANDLE(3);
+        HANDLE(4);
+        HANDLE(5);
+        HANDLE(6);
 
 #undef HANDLE
+      }
     }
+    break;
+
+  case screen_data:
+    switch (key) {
+    case sk_Clear:
+      return false;
+
+    case sk_Vars:
+      game.screen = screen_game;
+      break;
+    }
+    break;
   }
 
   __stopprof(PROF_STEP);
