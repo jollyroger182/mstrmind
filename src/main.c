@@ -102,7 +102,7 @@ game_t game;
   (game.num_guesses >= 8 ||                                                    \
    (game.num_guesses != 0 && game.ans == game.guesses[game.num_guesses - 1]))
 
-unsigned calc_result(unsigned guess) {
+static unsigned calc_result(unsigned guess) {
   __startprof(PROF_CALC_RESULT);
   uint8_t pos[7];
   memset(pos, CURSOR_NONE, sizeof(pos));
@@ -130,7 +130,7 @@ unsigned calc_result(unsigned guess) {
 }
 
 // checks if the current guess is resolved
-void check_guess(void) {
+static void check_guess(void) {
   if (is_game_over) {
     return;
   }
@@ -143,7 +143,7 @@ void check_guess(void) {
   start_animation(animation_type_reveal);
 }
 
-void handle_del(void) {
+static void handle_del(void) {
   if (is_game_over) {
     return;
   }
@@ -155,7 +155,7 @@ void handle_del(void) {
   set_color_at(game.guesses[game.num_guesses], pos, 0);
 }
 
-void handle_tilesel(unsigned num) {
+static void handle_tilesel(unsigned num) {
   if (is_game_over) {
     return;
   }
@@ -168,7 +168,7 @@ void handle_tilesel(unsigned num) {
   }
 }
 
-void handle_colorsel(unsigned num) {
+static void handle_colorsel(unsigned num) {
   if (is_game_over) {
     return;
   }
@@ -199,7 +199,7 @@ finish_sel:
   start_animation(animation_type_tile);
 }
 
-void reset(void) {
+static void reset(void) {
   memset(game.guesses, 0, sizeof(game.guesses));
   game.num_guesses = 0;
   game.cursor = CURSOR_NONE;
@@ -254,7 +254,7 @@ void reset(void) {
   (COLORS_X + TILE_SIZE / 2 + (TILE_SIZE + COLORS_SEP_X) * ((color) - 1))
 #define COLOR_CY (COLORS_Y + TILE_SIZE / 2)
 
-void draw_tile(unsigned x, unsigned y, unsigned color_idx) {
+static void draw_tile(unsigned x, unsigned y, unsigned color_idx) {
   gfx_SetTextFGColor(tile_text_colors[color_idx]);
   gfx_SetTextBGColor(tile_colors[color_idx]);
   gfx_SetTextTransparentColor(tile_colors[color_idx]);
@@ -269,8 +269,8 @@ void draw_tile(unsigned x, unsigned y, unsigned color_idx) {
 }
 
 /** prints text centered in both x and y at the given location */
-void draw_center_text(const char *str, unsigned x, unsigned y, unsigned fg,
-                      unsigned bg) {
+static void draw_center_text(const char *str, unsigned x, unsigned y,
+                             unsigned fg, unsigned bg) {
   gfx_SetTextFGColor(0);
   gfx_SetTextBGColor(0);
   gfx_SetTextTransparentColor(0);
@@ -283,7 +283,7 @@ void draw_center_text(const char *str, unsigned x, unsigned y, unsigned fg,
   gfx_PrintStringXY(str, x, y - FONT_SIZE / 2);
 }
 
-void draw(void) {
+static void draw(void) {
   unsigned x, y;
 
   gfx_FillScreen(255);
@@ -437,7 +437,7 @@ void draw(void) {
   __stopprof(PROF_ANIMATION);
 }
 
-bool step(void) {
+static bool step(void) {
   __startprof(PROF_STEP);
 
   if (!game.animation_type) {
