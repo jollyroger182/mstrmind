@@ -304,13 +304,6 @@ static void reset(void) {
 #define GRAPH_LABEL_SEP_Y 4
 
 // string widths
-#define TITLE_WIDTH 128
-#define HELP_SLOTS_WIDTH 132
-#define HELP_COLORS_WIDTH 105
-#define HELP_AUTHOR_WIDTH 159
-#define HELP_STATS_WIDTH 89
-#define ANSWER_WIDTH 48
-
 #define STATS_TITLE_WIDTH 144
 #define STATS_BACK_WIDTH 83
 
@@ -352,16 +345,15 @@ static void draw_tile(unsigned x, unsigned y, unsigned color_idx) {
 /** prints text centered in both x and y at the given location */
 static void draw_center_text(const char *str, unsigned x, unsigned y,
                              unsigned fg, unsigned bg) {
-  gfx_SetTextFGColor(0);
-  gfx_SetTextBGColor(0);
-  gfx_SetTextTransparentColor(0);
-  gfx_PrintStringXY(str, 0, 0);
-  x -= gfx_GetTextX() / 2;
-
   gfx_SetTextFGColor(fg);
   gfx_SetTextBGColor(bg);
   gfx_SetTextTransparentColor(bg);
-  gfx_PrintStringXY(str, x, y - FONT_SIZE / 2);
+  gfx_PrintStringXY(str, x - gfx_GetStringWidth(str) / 2, y - FONT_SIZE / 2);
+}
+
+/** prints text right-aligned at the given top-right corner */
+static void draw_right_aligned_text(const char *str, unsigned x, unsigned y) {
+  gfx_PrintStringXY(str, x - gfx_GetStringWidth(str), y);
 }
 
 static void draw_game(void) {
@@ -374,19 +366,16 @@ static void draw_game(void) {
   gfx_SetTextBGColor(255);
   gfx_SetTextTransparentColor(255);
   gfx_SetTextScale(2, 2);
-  gfx_PrintStringXY("MSTRMIND", LCD_WIDTH - TITLE_WIDTH - MARGIN_X, MARGIN_Y);
+  draw_right_aligned_text("MSTRMIND", LCD_WIDTH - MARGIN_X, MARGIN_Y);
   gfx_SetTextScale(1, 1);
-  gfx_PrintStringXY("made by @jollyroger182",
-                    LCD_WIDTH - HELP_AUTHOR_WIDTH - MARGIN_X,
-                    MARGIN_Y + FONT_SIZE * 2 + LABEL_SEP_Y);
-  gfx_PrintStringXY("[y=] - [trace] : slots",
-                    LCD_WIDTH - HELP_SLOTS_WIDTH - MARGIN_X,
-                    MARGIN_Y + FONT_SIZE * 3 + LABEL_SEP_Y * 2);
-  gfx_PrintStringXY("[mode] : restart",
-                    LCD_WIDTH - HELP_COLORS_WIDTH - MARGIN_X,
-                    MARGIN_Y + FONT_SIZE * 4 + LABEL_SEP_Y * 3);
-  gfx_PrintStringXY("[vars] : stats", LCD_WIDTH - HELP_STATS_WIDTH - MARGIN_X,
-                    MARGIN_Y + FONT_SIZE * 5 + LABEL_SEP_Y * 4);
+  draw_right_aligned_text("made by @jollyroger182", LCD_WIDTH - MARGIN_X,
+                          MARGIN_Y + FONT_SIZE * 2 + LABEL_SEP_Y);
+  draw_right_aligned_text("[y=] - [trace] : slots", LCD_WIDTH - MARGIN_X,
+                          MARGIN_Y + FONT_SIZE * 3 + LABEL_SEP_Y * 2);
+  draw_right_aligned_text("[mode] : restart", LCD_WIDTH - MARGIN_X,
+                          MARGIN_Y + FONT_SIZE * 4 + LABEL_SEP_Y * 3);
+  draw_right_aligned_text("[vars] : stats", LCD_WIDTH - MARGIN_X,
+                          MARGIN_Y + FONT_SIZE * 5 + LABEL_SEP_Y * 4);
 
   __startprof(PROF_GUESSES);
   y = MARGIN_Y + TILE_SIZE / 2 + 7 * (TILE_SEP_Y + TILE_SIZE);
@@ -530,12 +519,10 @@ static void draw_data(void) {
   gfx_SetTextTransparentColor(255);
 
   gfx_SetTextScale(2, 2);
-  gfx_PrintStringXY("MSTRSTATS", LCD_WIDTH - STATS_TITLE_WIDTH - MARGIN_X,
-                    MARGIN_Y);
-  // gfx_PrintUInt(gfx_GetTextX() - (), 1);
+  draw_right_aligned_text("MSTRSTATS", LCD_WIDTH - MARGIN_X, MARGIN_Y);
   gfx_SetTextScale(1, 1);
-  gfx_PrintStringXY("[vars] : back", LCD_WIDTH - STATS_BACK_WIDTH - MARGIN_X,
-                    MARGIN_Y + FONT_SIZE * 2 + LABEL_SEP_Y * 1);
+  draw_right_aligned_text("[vars] : back", LCD_WIDTH - MARGIN_X,
+                          MARGIN_Y + FONT_SIZE * 2 + LABEL_SEP_Y * 1);
 
   gfx_PrintStringXY("Games started: ", MARGIN_X, MARGIN_Y);
   gfx_PrintUInt(save_data.started_plays, 1);
