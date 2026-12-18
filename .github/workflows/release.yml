@@ -27,9 +27,7 @@ jobs:
           primary-key: clangd-ez80-cedev-toolchain-${{ hashFiles('**/*.nix', '**/flake.lock') }}
           restore-prefixes-first-match: clangd-ez80-cedev-toolchain
 
-      - run: nix build -o .toolchain
-
-      - shell: nix develop --command bash {0}
+      - shell: nix develop .#build --command bash {0}
         run: make
 
       - uses: softprops/action-gh-release@v3
