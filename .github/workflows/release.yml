@@ -24,7 +24,8 @@ jobs:
 
       - uses: nix-community/cache-nix-action@v7
         with:
-          primary-key: clangd-ez80-cedev-toolchain
+          primary-key: clangd-ez80-cedev-toolchain-${{ hashFiles('**/*.nix', '**/flake.lock') }}
+          restore-prefixes-first-match: clangd-ez80-cedev-toolchain
 
       - run: nix build -o .toolchain
 
