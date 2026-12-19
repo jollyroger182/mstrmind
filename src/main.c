@@ -105,6 +105,8 @@ static game_t game;
 
 #define SAVE_DATA_FILENAME "MSTMDSAV"
 #define SAVE_DATA_MAGIC 0x8a4d02
+#define GAME_SAVE_FILENAME "MSTMDGAM"
+#define GAME_SAVE_MAGIC 0x28a401
 
 typedef struct {
   unsigned magic;
@@ -114,6 +116,11 @@ typedef struct {
 } save_data_t;
 
 static save_data_t save_data = {.magic = SAVE_DATA_MAGIC, .plays = {0}};
+
+typedef struct {
+  unsigned magic;
+  game_t game;
+} game_save_t;
 
 static void load_save_data(void) {
   uint8_t var = ti_Open(SAVE_DATA_FILENAME, "r");
@@ -162,6 +169,54 @@ end:
   return result;
 }
 
+static bool load_game_data(void) {
+  static game_save_t save;
+
+  uint8_t var = ti_Open(GAME_SAVE_FILENAME, "r");
+  if (!var) {
+    return false;
+  }
+  if (ti_GetSize(var) != sizeof(save)) {
+    goto end;
+  }
+
+  size_t read = ti_Read(&save, sizeof(save), 1, var);
+  if (!read || save.magic != GAME_SAVE_MAGIC) {
+    goto end;
+  }
+
+  memcpy(&game, &save.game, sizeof(game));
+
+  ti_Close(var);
+  return true;
+
+end:
+  ti_Close(var);
+  return false;
+}
+
+static bool store_game_data(void) {
+  static game_save_t save;
+
+  uint8_t var = ti_Open(GAME_SAVE_FILENAME, "w");
+  if (!var) {
+    return false;
+  }
+
+  save.magic = GAME_SAVE_MAGIC;
+  memcpy(&save.game, &game, sizeof(game));
+
+  size_t written = ti_Write(&save, sizeof(save), 1, var);
+  if (!written) {
+    ti_Close(var);
+    ti_Delete(GAME_SAVE_FILENAME);
+    return false;
+  }
+
+  ti_Close(var);
+  return true;
+}
+
 #define is_game_over                                                           \
   (game.num_guesses >= 8 ||                                                    \
    (game.num_guesses != 0 && game.ans == game.guesses[game.num_guesses - 1]))
@@ -204,6 +259,7 @@ static void check_guess(void) {
     }
   }
   game.num_guesses++;
+  store_game_data();
   start_animation(animation_type_reveal);
   if (is_game_over) {
     if (game.ans == game.guesses[game.num_guesses - 1]) {
@@ -268,9 +324,11 @@ static void handle_colorsel(unsigned num) {
   }
 
 finish_sel:
+  store_game_data();
   start_animation(animation_type_tile);
 }
 
+/** start a new game */
 static void reset(void) {
   game.screen = screen_game;
   memset(game.guesses, 0, sizeof(game.guesses));
@@ -278,7 +336,6 @@ static void reset(void) {
   game.cursor = CURSOR_NONE;
   game.animation_type = animation_type_none;
 
-  srand((unsigned)rtc_Time());
   unsigned used = 0; // bits 1-6 for choices 1-6
   for (unsigned i = 0; i < 4; i++) {
     unsigned cur;
@@ -660,6 +717,7 @@ static void after_gc(void) {
 }
 
 int main(void) {
+  srand((unsigned)rtc_Time());
   load_save_data();
 
   gfx_Begin();
@@ -672,7 +730,8 @@ int main(void) {
     digit_lengths[i] = gfx_GetTextX();
   }
 
-  reset();
+  if (!load_game_data())
+    reset();
 
   while (step()) {
     __startprof(PROF_DRAW);
