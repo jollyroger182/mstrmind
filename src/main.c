@@ -318,15 +318,36 @@ static void reset(void) {
 #define COLORS_X                                                               \
   (MARGIN_X + (TILE_SIZE + TILE_SEP_X) * 4 + TILE_SIZE + COLUMN_SEP)
 #define COLORS_Y (MARGIN_Y + 7 * (TILE_SEP_Y + TILE_SIZE))
+#define ANSWER_X                                                               \
+  (MARGIN_X + (TILE_SIZE + TILE_SEP_X) * 4 + TILE_SIZE + COLUMN_SEP +          \
+   TILE_SIZE + COLORS_SEP_X)
+#define ANSWER_Y (MARGIN_Y + 5 * (TILE_SEP_Y + TILE_SIZE))
+
+#define TITLE_RX (LCD_WIDTH - MARGIN_X)
+#define TITLE_Y (MARGIN_Y)
+#define HELP_RX (TITLE_RX)
+#define HELP_Y(line)                                                           \
+  (TITLE_Y + 2 * FONT_SIZE + LABEL_SEP_Y + (FONT_SIZE + LABEL_SEP_Y) * (line))
 
 #define GUESS_CX(tile)                                                         \
   (GUESSES_X + TILE_SIZE / 2 + (TILE_SIZE + TILE_SEP_X) * (tile))
 #define GUESS_CY(guess)                                                        \
   (GUESSES_Y + TILE_SIZE / 2 + (TILE_SIZE + TILE_SEP_Y) * (7 - (guess)))
+#define RESULT_CX(result)                                                      \
+  (GUESS_CX(4) - (RESULT_SEP + RESULT_SIZE) / 2 +                              \
+   ((result) & 1 ? RESULT_SEP + RESULT_SIZE : 0))
+#define RESULT_CY(guess, result)                                               \
+  (GUESS_CY(guess) - (RESULT_SEP + RESULT_SIZE) / 2 +                          \
+   ((result) & 2 ? RESULT_SEP + RESULT_SIZE : 0))
 // color from 1-6
 #define COLOR_CX(color)                                                        \
   (COLORS_X + TILE_SIZE / 2 + (TILE_SIZE + COLORS_SEP_X) * ((color) - 1))
 #define COLOR_CY (COLORS_Y + TILE_SIZE / 2)
+#define ANSWER_CX(tile)                                                        \
+  (ANSWER_X + TILE_SIZE / 2 + (COLORS_SEP_X + TILE_SIZE) * (tile))
+#define ANSWER_CY (ANSWER_Y + TILE_SIZE / 2)
+#define ANSWER_TEXT_CX (ANSWER_CX(2) - (TILE_SIZE + COLORS_SEP_X) / 2)
+#define ANSWER_TEXT_CY (ANSWER_CY - TILE_SIZE / 2 - LABEL_SEP_Y - FONT_SIZE / 2)
 
 static void draw_tile(unsigned x, unsigned y, unsigned color_idx) {
   gfx_SetTextFGColor(tile_text_colors[color_idx]);
@@ -357,8 +378,6 @@ static void draw_right_aligned_text(const char *str, unsigned x, unsigned y) {
 }
 
 static void draw_game(void) {
-  unsigned x, y;
-
   gfx_FillScreen(255);
 
   // help text
@@ -366,22 +385,15 @@ static void draw_game(void) {
   gfx_SetTextBGColor(255);
   gfx_SetTextTransparentColor(255);
   gfx_SetTextScale(2, 2);
-  draw_right_aligned_text("MSTRMIND", LCD_WIDTH - MARGIN_X, MARGIN_Y);
+  draw_right_aligned_text("MSTRMIND", TITLE_RX, TITLE_Y);
   gfx_SetTextScale(1, 1);
-  draw_right_aligned_text("made by @jollyroger182", LCD_WIDTH - MARGIN_X,
-                          MARGIN_Y + FONT_SIZE * 2 + LABEL_SEP_Y);
-  draw_right_aligned_text("[y=] - [trace] : slots", LCD_WIDTH - MARGIN_X,
-                          MARGIN_Y + FONT_SIZE * 3 + LABEL_SEP_Y * 2);
-  draw_right_aligned_text("[mode] : restart", LCD_WIDTH - MARGIN_X,
-                          MARGIN_Y + FONT_SIZE * 4 + LABEL_SEP_Y * 3);
-  draw_right_aligned_text("[vars] : stats", LCD_WIDTH - MARGIN_X,
-                          MARGIN_Y + FONT_SIZE * 5 + LABEL_SEP_Y * 4);
+  draw_right_aligned_text("made by @jollyroger182", HELP_RX, HELP_Y(0));
+  draw_right_aligned_text("[y=] - [trace] : slots", HELP_RX, HELP_Y(1));
+  draw_right_aligned_text("[mode] : restart", HELP_RX, HELP_Y(2));
+  draw_right_aligned_text("[vars] : stats", HELP_RX, HELP_Y(3));
 
   __startprof(PROF_GUESSES);
-  y = MARGIN_Y + TILE_SIZE / 2 + 7 * (TILE_SEP_Y + TILE_SIZE);
   for (unsigned guess = 0; guess < 8; guess++) {
-    x = MARGIN_X + TILE_SIZE / 2;
-
     // guesses
     __startprof(PROF_GUESS);
     for (unsigned tile = 0; tile < 4; tile++) {
@@ -394,12 +406,8 @@ static void draw_game(void) {
       if (game.num_guesses == guess && game.cursor == tile) {
         gfx_Circle_NoClip(GUESS_CX(tile), GUESS_CY(guess), TILE_SIZE / 2 + 1);
       }
-      x += TILE_SEP_X + TILE_SIZE;
     }
     __stopprof(PROF_GUESS);
-
-    x -= (RESULT_SEP + RESULT_SIZE) / 2;
-    y -= (RESULT_SEP + RESULT_SIZE) / 2;
 
     // results
     __startprof(PROF_RESULT);
@@ -415,39 +423,25 @@ static void draw_game(void) {
           game.animation_type != animation_type_reveal ||
           (revealed_tiles >= (int)tile)) {
         gfx_SetColor(result_colors[(result >> (tile * 2)) & 0b11]);
-        gfx_FillCircle_NoClip(x, y, RESULT_SIZE / 2);
+        gfx_FillCircle_NoClip(RESULT_CX(tile), RESULT_CY(guess, tile),
+                              RESULT_SIZE / 2);
       }
       gfx_SetColor(0);
-      gfx_Circle_NoClip(x, y, RESULT_SIZE / 2);
-
-      if (tile & 1) {
-        x -= (RESULT_SEP + RESULT_SIZE) / 2 * 2;
-        y += (RESULT_SEP + RESULT_SIZE) / 2 * 2;
-      } else {
-        x += (RESULT_SEP + RESULT_SIZE) / 2 * 2;
-      }
+      gfx_Circle_NoClip(RESULT_CX(tile), RESULT_CY(guess, tile),
+                        RESULT_SIZE / 2);
     }
     __stopprof(PROF_RESULT);
-
-    y -= (RESULT_SEP + RESULT_SIZE) / 2 * 3 + TILE_SIZE + TILE_SEP_Y;
   }
   __stopprof(PROF_GUESSES);
 
   // answer
   __startprof(PROF_ANSWERS);
   if (is_game_over && !game.animation_type) {
-    x = MARGIN_X + (TILE_SIZE + TILE_SEP_X) * 4 + TILE_SIZE + COLUMN_SEP +
-        TILE_SIZE / 2 + TILE_SIZE + COLORS_SEP_X;
-    y = MARGIN_Y + TILE_SIZE / 2 + 5 * (TILE_SEP_Y + TILE_SIZE);
     for (unsigned tile = 0; tile < 4; tile++) {
-      draw_tile(x, y, get_color_at(game.ans, tile));
-      x += TILE_SIZE + COLORS_SEP_X;
+      draw_tile(ANSWER_CX(tile), ANSWER_CY, get_color_at(game.ans, tile));
     }
 
-    draw_center_text("Answer",
-                     x - (TILE_SIZE + COLORS_SEP_X) * 2 -
-                         (TILE_SIZE + COLORS_SEP_X) / 2,
-                     y - TILE_SIZE / 2 - LABEL_SEP_Y - FONT_SIZE / 2, 0, 255);
+    draw_center_text("Answer", ANSWER_TEXT_CX, ANSWER_TEXT_CY, 0, 255);
   }
   __stopprof(PROF_ANSWERS);
 
